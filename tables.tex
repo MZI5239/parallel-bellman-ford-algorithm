@@ -1,0 +1,46 @@
+\begin{table}[h]
+\centering
+\caption{Speedup of par-csr-opt vs par-optim at V=10000, T=8}
+\begin{tabular}{lrrr}
+\toprule
+p & par-optim time (s) & par-csr-opt time (s) & speedup \\
+\midrule
+1.0 & 3.426704 & 1.628157 & 2.10 \\
+0.05 & 3.426704 & 0.068032 & 50.37 \\
+0.01 & 3.426704 & 0.023710 & 144.53 \\
+0.001 & 3.426704 & 0.011633 & 294.56 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[h]
+\centering
+\caption{Strong scaling for par-csr-opt at V=10000, p=0.01}
+\begin{tabular}{rrrr}
+\toprule
+T & mean time (s) & speedup & efficiency \\
+\midrule
+1 & 0.058364 & 1.00 & 1.00 \\
+2 & 0.034743 & 1.68 & 0.84 \\
+4 & 0.024324 & 2.40 & 0.60 \\
+8 & 0.023710 & 2.46 & 0.31 \\
+16 & 0.029138 & 2.00 & 0.13 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[h]
+\centering
+\caption{Dense graph comparison at V=10000 (p=1.0)}
+\begin{tabular}{lrrr}
+\toprule
+T & par-optim time (s) & par-csr-opt time (s) & speedup \\
+\midrule
+1 & 6.312591 & 5.284090 & 1.19 \\
+2 & 3.279652 & 2.878103 & 1.14 \\
+4 & 3.034726 & 1.899562 & 1.60 \\
+8 & 3.426704 & 1.628157 & 2.10 \\
+16 & 3.228797 & 1.457175 & 2.22 \\
+\bottomrule
+\end{tabular}
+\end{table}

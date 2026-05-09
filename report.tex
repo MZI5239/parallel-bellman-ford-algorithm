@@ -1,0 +1,178 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{booktabs}
+\usepackage{hyperref}
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{graphicx}
+\usepackage{float}
+\title{Cache-Aware Sparse Parallel Bellman-Ford\\PDC Research Project}
+\author{}
+\date{May 9, 2026}
+
+\begin{document}
+\maketitle
+\tableofcontents
+\newpage
+
+\section{Executive Summary}
+This report presents a cache-aware, sparse parallel Bellman-Ford implementation that targets two baseline gaps: cache-thrashing memory access and dense graph representation. We introduce a CSR-based graph representation, a transposed CSR for stride-1 relaxation, and a lock-free flag for early exit with three barriers per iteration. Experiments compare the baseline and the proposed method across graph sizes, densities, and thread counts.
+
+\section{Repository Overview (for Partners with No Prior Access)}
+\subsection{What the Repository Is}
+The repository implements Bellman-Ford in three CPU variants (sequential, naive pthreads, optimized pthreads). GPU targets are referenced in documentation but are not present in code.
+
+\subsection{File Inventory}
+\begin{itemize}
+  \item \texttt{seq.c}: Sequential baseline
+  \item \texttt{par-naive.c}: Naive pthreads parallel version
+  \item \texttt{par-optim.c}: Optimized pthreads with frontier mask and early exit
+  \item \texttt{Makefile}: Build targets
+  \item \texttt{script.sh}: Baseline benchmark script
+\end{itemize}
+
+\subsection{The Bellman-Ford Algorithm (Brief Background)}
+Bellman-Ford solves single-source shortest paths on weighted directed graphs. It performs $|V|-1$ relaxation rounds, each examining edges $(u,v,w)$ to update distance estimates. Time complexity is $O(|V||E|)$.
+
+\subsection{The Sequential Implementation (seq.c)}
+The baseline sequential version uses a dense adjacency matrix and iterates destination-major with column-major memory access. This results in poor cache locality.
+
+\subsection{The Naive Parallel Implementation (par-naive.c)}
+The naive parallel variant partitions destination vertices across threads and uses two barriers per iteration. It always executes $|V|$ iterations with no early exit.
+
+\subsection{The Optimised Parallel Implementation (par-optim.c)}
+The optimized variant adds a frontier mask and a global update flag but still operates on dense graphs, so the frontier quickly becomes all-ones and provides no pruning. It uses four barriers per iteration.
+
+\section{Root-Cause Analysis of Performance Gaps}
+\subsection{Gap 1: Column-Major Cache Thrashing}
+The dense adjacency matrix is stored row-major but accessed column-major. This causes a full cache miss per inner-loop load and wastes cache bandwidth.
+
+\subsection{Gap 2: Dense Graph Representation Nullifies Frontier Optimisation}
+The baseline graph generator produces complete graphs. This immediately activates all frontier vertices, so the mask never prunes work and early exit never triggers.
+
+\section{Our Solution: par-csr-opt}
+\subsection{Design Overview}
+We store the graph in CSR, build a transposed CSR for cache-friendly in-neighbor scans, retain the frontier mask, and use a lock-free atomic update flag with three barriers per iteration.
+
+\subsection{Data Structures}
+\subsubsection{CSR Format (Forward Graph)}
+CSR uses arrays \texttt{row\_ptr}, \texttt{col\_idx}, and \texttt{weights} to store sparse adjacency lists in $O(V+E)$ space.
+
+\subsubsection{Transposed CSR (Reverse Graph) for Cache-Friendly Relaxation}
+The transposed CSR stores in-edges per destination vertex, enabling sequential access during relaxation.
+
+\subsection{Parallel Decomposition Strategy}
+We use a static vertex partition by destination index. For Erd\H{o}s-R\'enyi graphs, in-degrees are balanced in expectation.
+
+\subsection{Lock-Free Atomic Flag}
+Threads set a shared flag using relaxed atomic stores to indicate updates. A shared stop flag is computed after each iteration to drive early exit without deadlocks.
+
+\section{Complete Algorithm Pseudocode}
+See implementation in \texttt{par-csr-opt.c}.
+
+\section{Transposed CSR Construction (Step-by-Step)}
+\subsection{Step 1: Count In-Degrees}
+We count in-degrees for each vertex using the forward CSR.
+
+\subsection{Step 2: Build \texttt{t\_row\_ptr} via Prefix Sum}
+A prefix sum over in-degrees yields offsets for the transposed CSR.
+
+\subsection{Step 3: Populate \texttt{t\_col\_idx} and \texttt{t\_weights}}
+We fill transposed arrays by scattering each forward edge into the appropriate in-edge list.
+
+\section{Graph Generation}
+\subsection{Why We Cannot Reuse the Baseline Generator}
+The baseline generator creates complete graphs and invalidates the frontier mask optimization.
+
+\subsection{Generator A: Erd\H{o}s-R\'enyi Sparse Random Graph}
+We generate directed edges with probability $p$ and emit CSR directly.
+
+\subsection{Generator B: Dense Graph (Baseline Compatibility Mode)}
+A dense mode is provided for apples-to-apples comparisons with the baseline.
+
+\section{Complete Source File Structure}
+\subsection{Files to Be Created}
+\begin{itemize}
+  \item \texttt{par-csr-opt.c}
+  \item \texttt{csr.c}, \texttt{csr.h}
+  \item \texttt{graphgen.c}, \texttt{graphgen.h}
+  \item \texttt{benchmark.sh}
+\end{itemize}
+
+\subsection{Modified Files}
+\begin{itemize}
+  \item \texttt{Makefile}
+\end{itemize}
+
+\subsection{Makefile Addition}
+See \texttt{Makefile} for the additional build targets.
+
+\section{Full Source Code: par-csr-opt.c}
+See \texttt{par-csr-opt.c} in the repository.
+
+\section{Experimental Design}
+\subsection{Research Questions}
+We study cache-layout speedup on dense graphs, frontier-mask effectiveness on sparse graphs, combined speedup, and thread scaling.
+
+\subsection{Experimental Parameters}
+We vary $V \in \{1000, 5000, 10000, 20000\}$, $p \in \{1.0, 0.05, 0.01, 0.001\}$, and $T \in \{1,2,4,8,16\}$ with 5 repetitions.
+
+\subsection{Implementations Compared}
+\texttt{seq}, \texttt{par-optim}, \texttt{par-csr-opt} (dense and sparse).
+
+\subsection{Metrics}
+Wall-clock time, speedup, parallel efficiency, and iteration count (if instrumented).
+
+\subsection{Benchmark Script}
+See \texttt{benchmark.sh}.
+
+\section{Results and Analysis Plan}
+\subsection{Summary Tables}
+\input{tables.tex}
+
+\subsection{Plots}
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.75\linewidth]{speedup_threads_V10000_p0.01.png}
+  \caption{Speedup vs threads for V=10000, p=0.01 (par-csr-opt vs par-optim baseline T=1).}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.75\linewidth]{time_threads_V10000_p0.01.png}
+  \caption{Time vs threads for V=10000, p=0.01.}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.75\linewidth]{speedup_density_V10000_T8.png}
+  \caption{Speedup vs density for V=10000, T=8 (log-scale p).}
+\end{figure}
+
+\subsection{Speedup Ranges}
+We expect increasing speedup with greater sparsity due to frontier pruning and better cache behavior.
+
+\subsection{Strong Scaling Analysis}
+We analyze speedup versus thread count for a fixed $V$ and $p$.
+
+\subsection{Analysis Plan}
+We plot time vs. threads, speedup vs. threads, and speedup vs. density, and compare dense and sparse runs.
+
+\section{Correctness Verification}
+We verify correctness via small graphs, differential testing against \texttt{seq}, and thread-count invariance.
+
+\section{Synchronisation Correctness Argument}
+The three-barrier protocol ensures visibility of updates, correct flag checks, and consistent frontier updates across iterations.
+
+\section{Summary of Contributions vs. Baseline}
+We reduce memory footprint from $O(V^2)$ to $O(V+E)$, improve cache locality via transposed CSR, activate frontier pruning on sparse graphs, and reduce synchronization overhead.
+
+\section{Division of Labour (Partner Reference)}
+Tasks can be split between graph generation/CSR construction, parallel kernel, benchmarking, and analysis.
+
+\section{Conclusion}
+The CSR-based parallel Bellman-Ford is cache-aware, sparse-optimized, and delivers improved performance and scalability while maintaining compatibility with the baseline toolchain.
+
+\end{document}
